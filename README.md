@@ -59,6 +59,8 @@ export DATABASE_URL=postgresql+psycopg2://postgres@127.0.0.1:5433/tag_review_tes
 pytest
 ```
 
+DATABASE_URL is REQUIRED from the environment — the suite refuses to start without it (no built-in default connection string anywhere in the code).
+
 ## API
 
 | Method | Path | Behavior |

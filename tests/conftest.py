@@ -1,8 +1,13 @@
 # Test fixtures: real PostgreSQL 16 (per the ticket's unified conventions).
-# DATABASE_URL is read from the environment; the default below points at the
-# project-standard local PG16 instance. The schema is applied with
-# alembic (upgrade/downgrade) — never create_all.
+# DATABASE_URL is REQUIRED from the environment — no built-in default, per the
+# env-only configuration rule. Export it before running pytest (see README).
 import os
+
+if not os.environ.get("DATABASE_URL"):
+    raise RuntimeError(
+        "DATABASE_URL must be exported in the environment (env-only configuration; "
+        "see README 'Running the tests')"
+    )
 
 import pytest
 from alembic import command
@@ -10,11 +15,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql+psycopg2://postgres@127.0.0.1:5433/tag_review_test"
-)
-
-from tag_review.app import app  # noqa: E402  (import after DATABASE_URL is set)
+from tag_review.app import app  # noqa: E402  (import after DATABASE_URL is required)
 
 
 @pytest.fixture(scope="session")
