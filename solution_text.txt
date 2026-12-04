@@ -1,0 +1,74 @@
+Public repo (anonymously retrievable): https://github.com/Michaelyi07/member-space-tag-review-flow
+Delivery commit @HEAD7@ on branch feat/tag-review-flow; open pull request: https://github.com/Michaelyi07/member-space-tag-review-flow/pull/1 (PR head = the same commit). Repo name contains no client identifier.
+
+一、交付物清单（以下每个文件在上述 commit 的仓库中逐一可取回）
+
+- src/tag_review/models.py — taxonomy_proposal 模型：proposal_type（create/rename/merge，对应订单的「新标签、改名、合并」）、content（JSONB 内容）、source（user/ai 逐字枚举）、evidence（证据片段）、status（pending/approved/rejected 逐字枚举）、reason、target_tag_id、merge_into_tag_id，另含约定列 id(UUID)/org_id/site_id/created_at/created_by/updated_at/deleted_at（软删除），三个 CheckConstraint 与订单枚举逐字一致
+- src/tag_review/service.py — 状态机服务：pending→approved/rejected、终态无出边；approve 在单事务内完成「提议迁移+标签变更+审计历史行」；自复核守卫在锁后、任何状态变更前比对 user id；行锁 SELECT ... FOR UPDATE NOWAIT 使并发双复核得 409
+- src/tag_review/app.py — FastAPI 端点：POST /taxonomy/proposals（201/422）、GET /taxonomy/proposals（认证+按 org 过滤）、POST /taxonomy/proposals/{id}/approve、POST /taxonomy/proposals/{id}/reject；AppError→HTTP 映射（403/404/409/422）
+- src/tag_review/iam.py — S2-IAM 接口桩：身份（X-User-Id）+ 知识管理员角色（knowledge_admin）校验，README 写明对接点
+- src/tag_review/tag_service.py — 兄弟工单标签服务桩：create_tag/rename_tag/merge_tag 三种生效变更 + taxonomy_tag_history 审计行
+- src/tag_review/db.py、schemas.py、errors.py — env-only 配置（DATABASE_URL）、Pydantic schema、错误→HTTP 映射
+- migrations/versions/0001_tag_review_workflow.py — Alembic 迁移（约定七列逐列齐备）；taxonomy_tag/taxonomy_tag_history 属兄弟工单，本迁移仅在新库代建并落所有权标记 _tag_review_migration_meta，downgrade 仅在自己代建且无他表引用时回收（集成库不受影响）
+- tests/ 7 个文件 31 条 pytest（真跑 PostgreSQL 16，非 SQLite，无 create_all）
+- README.md — 运行/测试方法、七条规则、四个对接点表
+
+二、验收标准逐条映射
+
+AC1（提议人复核自己的提议返回 403（测试通过））：service.py 的 approve/reject 在取行锁后、任何状态变更前比对 reviewer.user_id 与 proposal.created_by，相等即 403；比对的是身份而非角色，知识管理员也不能复核同一身份下的自己的提议。测试 tests/test_ac1_self_review_403.py 三条：管理员自复核 approve→403 且提议仍 pending 无任何状态变更（直接读列表断言 decided_by=None）；自驳回 reject→403；另一管理员复核→200。删除 service.py 中的身份比对，这组测试即红。
+
+AC2（AI 来源的提议缺少证据片段时创建失败（测试通过））：service.create_proposal 对 source='ai' 强制 evidence 非空白（strip 后为空视为缺失），API 边界返回 422，未验证内容不会进入队列；source='user' 按订单原文可免证据。tests/test_ac2_ai_evidence.py 五条：无证据→422、纯空白证据→422、带证据→201 且证据逐字落库、user 无证据→201、非法 source（robot）→422。
+
+AC3（复核通过后标签状态变为 active，驳回时记录原因（测试通过））：approve 在同一事务内应用变更——create→新建 taxonomy_tag 行且 status='active'（订单字面）并写审计历史行；rename→更新名称；merge→status='merged' 且 merged_into_id 落值。reject 必填原因（空白 422），原因 trim 后落库，标签不动。tests/test_ac3_apply_reject.py 六条：三种类型的生效路径均直接查数据库验证标签行状态（机制级，非 API 回显），驳回路径验证 reason/decided_by/decided_at 落库且 taxonomy_tag 表为空，另有非管理员 403 与空白原因 422。tests/test_state_machine.py 四条：approved/rejected 终态无出边（再复核→409）、外部事务持锁时 NOWAIT 得 409 且锁释放后可正常复核、双线程并发双复核恰一胜者（[200,409] 断言，标签恰建 1 行）。
+
+三、验证记录（真实运行的命令与原始输出；环境见下）
+
+$ pytest -v
+tests\test_ac1_self_review_403.py::test_admin_cannot_approve_own_proposal PASSED
+tests\test_ac1_self_review_403.py::test_admin_cannot_reject_own_proposal PASSED
+tests\test_ac1_self_review_403.py::test_other_admin_can_approve PASSED
+tests\test_ac2_ai_evidence.py::test_ai_proposal_without_evidence_fails PASSED
+tests\test_ac2_ai_evidence.py::test_ai_proposal_with_blank_evidence_fails PASSED
+tests\test_ac2_ai_evidence.py::test_ai_proposal_with_evidence_is_stored_verbatim PASSED
+tests\test_ac2_ai_evidence.py::test_user_proposal_without_evidence_is_allowed PASSED
+tests\test_ac2_ai_evidence.py::test_invalid_source_rejected PASSED
+tests\test_ac3_apply_reject.py::test_approve_create_makes_tag_active PASSED
+tests\test_ac3_apply_reject.py::test_approve_rename_updates_tag_name PASSED
+tests\test_ac3_apply_reject.py::test_approve_merge_sets_merged_status PASSED
+tests\test_ac3_apply_reject.py::test_reject_stores_reason_and_leaves_tag_untouched PASSED
+tests\test_ac3_apply_reject.py::test_reject_without_reason_fails PASSED
+tests\test_ac3_apply_reject.py::test_non_admin_cannot_review PASSED
+tests\test_migration.py::test_upgrade_creates_all_tables_and_downgrade_removes_them PASSED
+tests\test_migration.py::test_migration_is_idempotent_against_sibling_tables PASSED
+tests\test_state_machine.py::test_approved_is_terminal PASSED
+tests\test_state_machine.py::test_rejected_is_terminal PASSED
+tests\test_state_machine.py::test_race_double_approve_row_lock PASSED
+tests\test_state_machine.py::test_race_double_approve_two_admins_serialized_by_lock PASSED
+tests\test_stub_edges.py::test_missing_identity_header_rejected PASSED
+tests\test_stub_edges.py::test_invalid_uuid_identity_rejected PASSED
+tests\test_stub_edges.py::test_rename_missing_target_tag_rejected PASSED
+tests\test_stub_edges.py::test_merge_missing_target_tag_rejected PASSED
+tests\test_stub_edges.py::test_self_merge_rejected PASSED
+tests\test_stub_edges.py::test_invalid_proposal_type_rejected PASSED
+tests\test_review_edges.py::test_rename_new_name_length_bound PASSED
+tests\test_review_edges.py::test_rename_new_name_ok_at_limit PASSED
+tests\test_review_edges.py::test_merge_source_already_merged_rejected_at_creation PASSED
+tests\test_review_edges.py::test_unauthenticated_list_rejected PASSED
+tests\test_review_edges.py::test_list_scoped_and_authenticated PASSED
+
+31 passed, 12 warnings in 14.99s
+
+说明：conftest 每次会话先 alembic downgrade base 再 upgrade head，随后每个测试前清空三张业务表；测试库在运行前全新重建，故上述输出即全新数据库上的真实结果。迁移测试验证 upgrade head 建齐三表、downgrade base 全部回收、以及模拟集成库（兄弟表已存在时本迁移不重建、downgrade 不误删）。
+
+$ alembic upgrade head   （由 conftest 以 alembic.command 调用执行，等价 CLI）
+输出：Running upgrade -> 0001, tag review workflow tables（无报错；见 tests/test_migration.py）
+
+环境与版本：Windows，Python 3.13.14，PostgreSQL 16.9（本机 PG16 实例、端口 5433，即订单约定的 PG16 环境；连接串经 DATABASE_URL 环境变量注入，仓库 tests/conftest.py 含默认值），SQLAlchemy 2.1.9，alembic 1.20.1，FastAPI 0.165.1，psycopg2-binary 2.9.13，pydantic 2.14.4，pytest 9.2.0。依赖清单见仓库 requirements.txt。
+
+匿名取回核验：curl -s -o /dev/null -w %{http_code} https://api.github.com/repos/Michaelyi07/member-space-tag-review-flow 返回 200；pull request API 同样 200（PR #1 open，head=交付 commit）。
+
+四、边界说明
+
+- S2-IAM 与兄弟工单的标签 CRUD 按订单约定以接口桩先行，对接点在 README「Integration points」表逐项写明（身份解析、角色字面、org/site 数据范围、审计 SDK）。
+- 提议的内容与证据片段逐字原样存储；全部测试数据为虚构，交付物不含客户名称、非公开信息、本机路径或任何凭证。
+- taxonomy_tag 的完整字段（字典归属、编码、层级深度）属兄弟工单；本仓库的标签桩仅覆盖本单读写的列并在迁移中带所有权守卫，集成时以兄弟工单迁移为准。
