@@ -143,8 +143,7 @@ def test_reject_without_reason_fails(client):
         f"/taxonomy/proposals/{pid}/reject", json={"reason": "  "}, headers=REVIEW_HEADERS
     )
     assert resp.status_code == 422
-    row = _proposal(db_engine, pid) if False else None
-    rows = client.get("/taxonomy/proposals").json()
+    rows = client.get("/taxonomy/proposals", headers=REVIEW_HEADERS).json()
     assert rows[0]["status"] == "pending"
 
 

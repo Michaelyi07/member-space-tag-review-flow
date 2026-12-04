@@ -44,7 +44,7 @@ def test_approved_is_terminal(client):
                      json={"reason": "late reject"}, headers=H_ADMIN_C)
     assert r3.status_code == 409
     # Only one tag exists (the apply ran exactly once).
-    rows = client.get("/taxonomy/proposals").json()
+    rows = client.get("/taxonomy/proposals", headers=H_ADMIN_B).json()
     assert len(rows) == 1
 
 
@@ -56,7 +56,7 @@ def test_rejected_is_terminal(client):
     r2 = client.post(f"/taxonomy/proposals/{pid}/approve", headers=H_ADMIN_C)
     assert r2.status_code == 409
     # The rejection reason survives; no re-decision happened.
-    rows = client.get("/taxonomy/proposals").json()
+    rows = client.get("/taxonomy/proposals", headers=H_ADMIN_B).json()
     assert rows[0]["status"] == "rejected"
     assert rows[0]["reason"] == "out of scope"
 
@@ -112,10 +112,12 @@ def test_race_double_approve_two_admins_serialized_by_lock(client, db_engine):
     t1.start(); t2.start(); t1.join(); t2.join()
 
     codes = sorted(results.values())
-    assert codes in ([200, 200], [200, 409], [409, 409])
+    # Exactly one winner: the loser hits either the row lock or the terminal
+    # guard - both are 409. [200, 200] is impossible.
+    assert codes == [200, 409]
     # Exactly one tag row regardless of interleaving.
     with db_engine.connect() as conn:
         n = conn.execute(text("SELECT count(*) FROM taxonomy_tag")).scalar()
         assert n == 1
-    rows = client.get("/taxonomy/proposals").json()
+    rows = client.get("/taxonomy/proposals", headers=H_ADMIN_B).json()
     assert rows[0]["status"] == "approved"

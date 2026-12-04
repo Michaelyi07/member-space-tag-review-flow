@@ -57,16 +57,27 @@ def create_proposal(
             raise UnprocessableEntity("content.name must be a string of at most 120 characters")
     elif proposal_type == "rename":
         target_tag_id = _parse_uuid((content or {}).get("target_tag_id"), "content.target_tag_id")
-        if _blank((content or {}).get("new_name")):
+        new_name = (content or {}).get("new_name")
+        if _blank(new_name):
             raise UnprocessableEntity("rename proposals require content.new_name")
-        if tag_service.get_tag(session, target_tag_id) is None:
+        # Same length bound as create, so an approved rename can never hit the
+        # column width and leave the proposal stuck pending.
+        if not isinstance(new_name, str) or len(new_name) > 120:
+            raise UnprocessableEntity("content.new_name must be a string of at most 120 characters")
+        tag = tag_service.get_tag(session, target_tag_id)
+        if tag is None:
             raise UnprocessableEntity("rename target tag does not exist")
+        if tag.status == "merged":
+            raise UnprocessableEntity("rename target tag is already merged")
     elif proposal_type == "merge":
         target_tag_id = _parse_uuid((content or {}).get("target_tag_id"), "content.target_tag_id")
         merge_into_tag_id = _parse_uuid((content or {}).get("merge_into_tag_id"),
                                         "content.merge_into_tag_id")
-        if tag_service.get_tag(session, target_tag_id) is None:
+        tag = tag_service.get_tag(session, target_tag_id)
+        if tag is None:
             raise UnprocessableEntity("merge source tag does not exist")
+        if tag.status == "merged":
+            raise UnprocessableEntity("merge source tag is already merged")
         if tag_service.get_tag(session, merge_into_tag_id) is None:
             raise UnprocessableEntity("merge target tag does not exist")
         if target_tag_id == merge_into_tag_id:
@@ -180,8 +191,11 @@ def reject(
     return proposal
 
 
-def list_proposals(session: Session, *, status: str | None = None) -> list[TaxonomyProposal]:
+def list_proposals(session: Session, *, status: str | None = None,
+                   org_id: uuid.UUID | None = None) -> list[TaxonomyProposal]:
     stmt = select(TaxonomyProposal).where(TaxonomyProposal.deleted_at.is_(None))
+    if org_id is not None:
+        stmt = stmt.where(TaxonomyProposal.org_id == org_id)
     if status is not None:
         if status not in ("pending", "approved", "rejected"):
             raise UnprocessableEntity("status filter must be pending/approved/rejected")

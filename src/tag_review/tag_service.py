@@ -13,13 +13,16 @@ from .errors import UnprocessableEntity
 from .models import TaxonomyTag, TaxonomyTagHistory
 
 
-def _history(session: Session, tag_id: uuid.UUID, action: str, payload: dict, actor: uuid.UUID) -> None:
+def _history(session: Session, tag: TaxonomyTag, action: str, payload: dict,
+             actor: uuid.UUID) -> None:
+    # Audit rows carry the org/site scope of the tag they describe (real audit
+    # SDK integration point, see README).
     session.add(
         TaxonomyTagHistory(
-            org_id=uuid.UUID(int=0),  # replaced by the real audit SDK at integration time
-            site_id=uuid.UUID(int=0),
+            org_id=tag.org_id,
+            site_id=tag.site_id,
             created_by=actor,
-            tag_id=tag_id,
+            tag_id=tag.id,
             action=action,
             payload=payload,
         )
@@ -39,14 +42,14 @@ def create_tag(session: Session, *, org_id: uuid.UUID, site_id: uuid.UUID,
                       name=name, status="active")
     session.add(tag)
     session.flush()
-    _history(session, tag.id, "proposal_create", {"name": name, "status": "active"}, actor)
+    _history(session, tag, "proposal_create", {"name": name, "status": "active"}, actor)
     return tag
 
 
 def rename_tag(session: Session, *, actor: uuid.UUID, tag: TaxonomyTag, new_name: str) -> None:
     old = tag.name
     tag.name = new_name
-    _history(session, tag.id, "proposal_rename", {"from": old, "to": new_name}, actor)
+    _history(session, tag, "proposal_rename", {"from": old, "to": new_name}, actor)
 
 
 def merge_tag(session: Session, *, actor: uuid.UUID, tag: TaxonomyTag,
@@ -60,4 +63,4 @@ def merge_tag(session: Session, *, actor: uuid.UUID, tag: TaxonomyTag,
         raise UnprocessableEntity("merge target is already merged")
     tag.status = "merged"
     tag.merged_into_id = target.id
-    _history(session, tag.id, "proposal_merge", {"merged_into_id": str(target.id)}, actor)
+    _history(session, tag, "proposal_merge", {"merged_into_id": str(target.id)}, actor)

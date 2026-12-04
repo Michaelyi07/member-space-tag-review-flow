@@ -26,7 +26,8 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid X-User-Id header"
         )
-    return {"user_id": user_id, "role": x_user_role}
+    # Data scope is fixed in the stub and comes from S2-IAM at integration time.
+    return {"user_id": user_id, "role": x_user_role, "org_id": uuid.UUID(int=1)}
 
 
 def require_knowledge_admin(user: dict = None) -> dict:

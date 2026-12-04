@@ -69,10 +69,16 @@ def create_proposal(
 @app.get("/taxonomy/proposals", response_model=list[ProposalOut])
 def list_proposals(
     status: str | None = Query(default=None),
+    user: dict = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> list[ProposalOut]:
+    # Authenticated + org-scoped: a caller only sees proposals of their own
+    # org (the stub pins org to the caller's fixed scope; S2-IAM supplies the
+    # real data scope at integration time).
     try:
-        proposals = service.list_proposals(session, status=status)
+        proposals = service.list_proposals(
+            session, status=status, org_id=user["org_id"]
+        )
     except AppError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
     return [ProposalOut.model_validate(p) for p in proposals]

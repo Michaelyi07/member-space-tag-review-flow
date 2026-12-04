@@ -36,7 +36,7 @@ src/tag_review/
   tag_service.py                S2-TAX-001 stub: create/rename/merge mutations + audit rows
   service.py                    proposal state machine (create/approve/reject, row locks)
   app.py                        FastAPI endpoints
-tests/                          26 pytest tests (run on PostgreSQL 16, not SQLite)
+tests/                          31 pytest tests (run on PostgreSQL 16, not SQLite)
 ```
 
 ## Running
@@ -68,7 +68,7 @@ pytest
 | POST | /taxonomy/proposals/{id}/approve | 200 approved + applied; 403 self-review or non-admin; 409 terminal / concurrent review; 404 missing |
 | POST | /taxonomy/proposals/{id}/reject | 200 rejected + reason; 422 blank reason; 403/409/404 as above |
 
-Identity headers (IAM stub): `X-User-Id` (UUID), `X-User-Role` (`knowledge_admin` for reviewers).
+Identity headers (IAM stub): `X-User-Id` (UUID), `X-User-Role` (`knowledge_admin` for reviewers). The proposals list is authenticated and org-scoped.
 
 ## Rules enforced
 

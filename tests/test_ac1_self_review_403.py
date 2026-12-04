@@ -27,7 +27,7 @@ def test_admin_cannot_approve_own_proposal(client):
     assert resp.status_code == 403, resp.text
     assert "own proposal" in resp.json()["detail"]
     # The refusal leaves no state change: still pending, nothing applied.
-    row = client.get("/taxonomy/proposals").json()[0]
+    row = client.get("/taxonomy/proposals", headers={"X-User-Id": ADMIN_A}).json()[0]
     assert row["status"] == "pending"
     assert row["decided_by"] is None
 
@@ -44,7 +44,7 @@ def test_admin_cannot_reject_own_proposal(client):
         headers={"X-User-Id": ADMIN_A, "X-User-Role": "knowledge_admin"},
     )
     assert resp.status_code == 403
-    row = client.get("/taxonomy/proposals").json()[0]
+    row = client.get("/taxonomy/proposals", headers={"X-User-Id": ADMIN_A}).json()[0]
     assert row["status"] == "pending"
 
 
