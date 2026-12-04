@@ -63,7 +63,7 @@ tests\test_review_edges.py::test_list_scoped_and_authenticated PASSED
 $ alembic upgrade head   （由 conftest 以 alembic.command 调用执行，等价 CLI）
 输出：Running upgrade -> 0001, tag review workflow tables（无报错；见 tests/test_migration.py）
 
-环境与版本：Windows，Python 3.13.14，PostgreSQL 16.9（本机 PG16 实例、端口 5433，即订单约定的 PG16 环境；连接串经 DATABASE_URL 环境变量注入，仓库 tests/conftest.py 含默认值），SQLAlchemy 2.1.9，alembic 1.20.1，FastAPI 0.165.1，psycopg2-binary 2.9.13（SQLAlchemy 2 官方同步驱动；订单未要求 async，服务层为标准同步 Session），pydantic 2.14.4，pytest 9.2.0。依赖清单见仓库 requirements.txt。
+环境与版本：Windows，Python 3.13.14，PostgreSQL 16.9（本机 PG16 实例、端口 5433，即订单约定的 PG16 环境；连接串经 DATABASE_URL 环境变量注入（代码与测试夹具均无内置默认连接串）），SQLAlchemy 2.1.9，alembic 1.20.1，FastAPI 0.165.1，psycopg2-binary 2.9.13（SQLAlchemy 2 官方同步驱动；订单未要求 async，服务层为标准同步 Session），pydantic 2.14.4，pytest 9.2.0。依赖清单见仓库 requirements.txt。
 
 匿名取回核验：curl -s -o /dev/null -w %{http_code} https://api.github.com/repos/Michaelyi07/member-space-tag-review-flow 返回 200；pull request API 同样 200（PR #1 open，head=交付 commit）。
 
